@@ -1,10 +1,18 @@
-# Reinforcement learning agent for a Buckshot Roulette game
+<div align="center">
 
-A Prometheus club team project: a Unity version of the turn-based game Buckshot Roulette, and a Dueling Double DQN agent in Python that plays it through a TCP socket.
-Each turn the game sends a 20-number state (shells left, live and blank counts, lives, both players' items, gun damage, what the magnifying glass revealed, handcuff status) and the agent answers with one of seven actions: shoot yourself, shoot the opponent, or use one of five items.
+# 🔫 BuckShotRL3
 
-This is my fork of the team repository ([hnuu785/BuckShotRL3](https://github.com/hnuu785/BuckShotRL3)); the Unity project and the agent code there are the team's, committed by hnuu785.
-What this fork adds is an evaluation of the final trained agent: it wins **98.7 %** of games against a random opponent, but only **30.0 %** against a five-line rule that uses the magnifying glass and cigarettes, because it learned to almost never use items.
+### Teaching a Dueling Double DQN to play a hidden-information shotgun game, then testing what it really learned
+
+<img src="https://img.shields.io/badge/Unity-6.3%20LTS-000000?style=for-the-badge&logo=unity&logoColor=white" alt="Unity 6.3 LTS"> <img src="https://img.shields.io/badge/PyTorch-Dueling%20Double%20DQN-EE4C2C?style=for-the-badge&logo=pytorch&logoColor=white" alt="PyTorch Dueling Double DQN"> <img src="https://img.shields.io/badge/Prometheus-AI%20club-7C3AED?style=for-the-badge" alt="Prometheus AI club">
+
+[Team repository](https://github.com/hnuu785/BuckShotRL3) &nbsp;|&nbsp; [Agent spec](docs/AGENT_SPEC.md) &nbsp;|&nbsp; [Journey](docs/JOURNEY.md)
+
+</div>
+
+| 🎯 Problem | 🛠️ What I built | 📈 Result |
+|:--|:--|:--|
+| A small game with hidden shell order, known counts and items that trade resources for information, tempo or damage | Team project: a Python copy of the rules for fast training, a DQN agent, and a socket bridge to the Unity game; my part was on the training side plus the evaluation | Beats a random player **98.7 %**, a shell-counting player **62.5 %**<br>Loses to counting plus items (**30.0 %**)<br>Never uses magnifier, saw or handcuffs |
 
 | | |
 |---|---|
@@ -13,12 +21,49 @@ What this fork adds is an evaluation of the final trained agent: it wins **98.7 
 | My role | Team member on the Python training side; the evaluation in `eval/` is mine (December 2026) |
 | Stack | Unity 6.3 LTS, C#, Python, PyTorch |
 
-## Why this project
+## 📌 Overview
 
-Buckshot Roulette is a small game with hidden information and real decisions: the shell order is hidden, but the counts are known, and items trade a resource for information (magnifying glass), tempo (handcuffs) or damage (saw).
-That makes it a good size for learning reinforcement learning end to end: define the state, shape the rewards, connect a learner to a game engine and see whether the agent finds the strategy a human would.
+A Prometheus club team project: a Unity version of the turn-based game Buckshot Roulette, and a Dueling Double DQN agent in Python that plays it through a TCP socket.
+Each turn the game sends a 20-number state (shells left, live and blank counts, lives, both players' items, gun damage, what the magnifying glass revealed, handcuff status) and the agent answers with one of seven actions: shoot yourself, shoot the opponent, or use one of five items.
 
-## Design decisions
+This is my fork of the team repository ([hnuu785/BuckShotRL3](https://github.com/hnuu785/BuckShotRL3)); the Unity project and the agent code there are the team's, committed by hnuu785.
+What this fork adds is an evaluation of the final trained agent: it wins **98.7 %** of games against a random opponent, but only **30.0 %** against a five-line rule that uses the magnifying glass and cigarettes, because it learned to almost never use items.
+
+## 💡 Why this exists
+
+> 🎲 *Two live shells, one blank, a magnifying glass in your hand. Do you look, or shoot?*
+
+Buckshot Roulette has hidden information and real decisions: the order of the shells is hidden but the counts are known, and items trade a resource for information (magnifying glass), tempo (handcuffs) or damage (saw).
+
+That makes it the right size for learning reinforcement learning end to end: **define the state, shape the rewards, connect a learner to a game engine, and see whether the agent finds the strategy a human would**.
+
+**The question:** after training, does the agent play well, and does it actually use its items?
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+    subgraph U["🎮 Unity"]
+        G["🃏 Game rules and scene"]:::hw --> SK["🔌 Socket server"]:::hw
+    end
+    SK -->|"20-number state"| A["🧠 Agent<br/>Dueling Double DQN"]:::ai
+    A -->|"action 0 to 6"| SK
+    subgraph T["🐍 Training in Python"]
+        E["♻️ Python copy of the rules"]:::rule --> RB[("🗃️ Replay buffer")]:::store
+        RB --> Q["🧮 Online and target networks"]:::ai
+        OP["🤺 Opponents: random,<br/>rule levels, past selves"]:::input --> E
+    end
+    Q -.->|"weights"| A
+    classDef input fill:#FFF3E0,stroke:#FB8C00,stroke-width:2px,color:#E65100
+    classDef ai fill:#EDE7F6,stroke:#7E57C2,stroke-width:2px,color:#4527A0
+    classDef rule fill:#E8F5E9,stroke:#43A047,stroke-width:2px,color:#1B5E20
+    classDef store fill:#E3F2FD,stroke:#1E88E5,stroke-width:2px,color:#0D47A1
+    classDef out fill:#FCE4EC,stroke:#D81B60,stroke-width:2px,color:#880E4F
+    classDef warn fill:#FFEBEE,stroke:#E53935,stroke-width:2px,color:#B71C1C
+    classDef hw fill:#ECEFF1,stroke:#546E7A,stroke-width:2px,color:#263238
+```
+
+## 🧭 Design decisions
 
 | Decision | Alternative we rejected | Why |
 |---|---|---|
@@ -30,24 +75,7 @@ That makes it a good size for learning reinforcement learning end to end: define
 
 The full state, action and reward tables are in [docs/AGENT_SPEC.md](docs/AGENT_SPEC.md).
 
-## How it works
-
-```mermaid
-flowchart LR
-    subgraph Unity
-        G[Game rules and scene] -->|20-number state| S[Socket server :12345]
-    end
-    S -->|state| A[Python agent<br/>Dueling Double DQN]
-    A -->|action 0 to 6| S
-    subgraph Training in Python
-        E[Python copy of the rules] --> R[Replay buffer]
-        R --> Q[Online and target networks]
-        O[Opponents: random, rule levels, past selves] --> E
-    end
-    Q -. weights .-> A
-```
-
-## Installation and usage
+## 🚀 Quick start
 
 See the team instructions in [docs/AGENT_SPEC.md](docs/AGENT_SPEC.md): open the Unity project, then
 
@@ -58,7 +86,10 @@ The evaluation needs the team's Python training environment and the final checkp
 
     python eval/agent_vs_rules.py --env-dir path/to/training_env --model-dir Agent --checkpoint path/to/buckshot_eval --games 2000
 
-## Evaluation
+## 📊 Evaluation
+
+> [!IMPORTANT]
+> Over 2,000 games per pairing the agent beats random play (**98.7 %**) and a shell-counting rule (**62.5 %**), but loses to a rule that also uses items (**30.0 %**). It never learned to use the magnifier, saw or handcuffs.
 
 ### What training reported
 
@@ -98,14 +129,14 @@ The agent learned the environment it was given, and that environment made most i
 - The rule opponents are hand-written baselines, not strong players; a search-based player would be the real reference.
 - Evaluation uses the Python copy of the rules; I did not check whether the Unity game ends the turn after items in the same way.
 
-## What came next
+## 🔭 What came next
 
 1. Make item use keep the turn in the training environment, as in the rule sheet, and check the saw's damage reset.
 2. Add the counting-with-items rule to the opponent pool and to the evaluation, so progress is measured against a player that uses items.
 3. Reward outcomes (lives taken and lost, win or loss) more and item use itself less, so that item value has to be learned from its effect.
 4. Report win rate against fixed opponents during training instead of the moving average against the training opponent.
 
-## Repository layout
+## 🗂️ Repository layout
 
 | Path | Contents |
 |---|---|
@@ -115,7 +146,7 @@ The agent learned the environment it was given, and that environment made most i
 | `eval/agent_vs_rules.py` | Final agent against random and rule-based opponents, with its result file |
 | `docs/JOURNEY.md` | How the agent developed |
 
-## What I learned
+## 🧠 What I learned
 
 An agent's win rate means little until it is measured against an opponent that plays sensibly; 98.7 % against random play and 30 % against a five-line rule describe the same agent.
 When an agent ignores part of the action space, the first suspect is the environment's rules and rewards, not the network.
