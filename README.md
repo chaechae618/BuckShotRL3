@@ -1,164 +1,121 @@
-# 프메 7팀 - 성재네 초밥집
+# Reinforcement learning agent for a Buckshot Roulette game
 
-# 모델 Dueling DQN
+A Prometheus club team project: a Unity version of the turn-based game Buckshot Roulette, and a Dueling Double DQN agent in Python that plays it through a TCP socket.
+Each turn the game sends a 20-number state (shells left, live and blank counts, lives, both players' items, gun damage, what the magnifying glass revealed, handcuff status) and the agent answers with one of seven actions: shoot yourself, shoot the opponent, or use one of five items.
 
-# 상태 (Input)
-상태 벡터 구성 (총 20차원)
+This is my fork of the team repository ([hnuu785/BuckShotRL3](https://github.com/hnuu785/BuckShotRL3)); the Unity project and the agent code there are the team's, committed by hnuu785.
+What this fork adds is an evaluation of the final trained agent: it wins **98.7 %** of games against a random opponent, but only **30.0 %** against a five-line rule that uses the magnifying glass and cigarettes, because it learned to almost never use items.
 
-1. 턴 정보 (1차원)
-- 0: Blue 턴, 1: Red 턴
-2. 총알 정보 (3차원)
-- 총 총알 개수 (rounds.Count)
-- 실탄 개수 (totalReal)
-- 빈 총알 개수 (totalEmpty)
-3. 생명력 (2차원)
-- Red 생명력 (redLives)
-- Blue 생명력 (blueLives)
-4. Red 아이템 (5차원)
-- Energy Drink (ED)
-- Magnifying Glass (MG)
-- Cigar (C)
-- Knife (K)
-- Handcuffs (HC)
-5. Blue 아이템 (5차원)
-- Energy Drink (ED)
-- Magnifying Glass (MG)
-- Cigar (C)
-- Knife (K)
-- Handcuffs (HC)
-6. 총 상태 (2차원)
-- 총 데미지 (gunDamage: 1 또는 2)
-- 다음 총알 정보 (knowledge: -1=알 수 없음, 0=빈 총알, 1=실탄, 2=미확인)
-7. 수갑 상태 (2차원)
-- Blue 수갑 상태 (blueCuff: 0 또는 1)
-- Red 수갑 상태 (redCuff: 0 또는 1)
+| | |
+|---|---|
+| Context | Prometheus (university AI club), project team 7 "성재네 초밥집", January 2026 |
+| Team repository | [hnuu785/BuckShotRL3](https://github.com/hnuu785/BuckShotRL3) (Unity game, socket bridge, agent) |
+| My role | Team member on the Python training side; the evaluation in `eval/` is mine (December 2026) |
+| Stack | Unity 6.3 LTS, C#, Python, PyTorch |
 
-총 20차원 벡터로, Unity에서 쉼표로 구분된 문자열로 전송되고 Python에서 파싱해 사용합니다.
+## Why this project
 
-# 행동 (Output)
-## 유니티
-public enum ActionType
-{
-    ShootSelf = 1,
-    ShootOther = 2,
-    Drink = 3,
-    MagGlass = 4,
-    Cigar = 5,
-    Knife = 6,
-    Handcuffs = 7
-}
+Buckshot Roulette is a small game with hidden information and real decisions: the shell order is hidden, but the counts are known, and items trade a resource for information (magnifying glass), tempo (handcuffs) or damage (saw).
+That makes it a good size for learning reinforcement learning end to end: define the state, shape the rewards, connect a learner to a game engine and see whether the agent finds the strategy a human would.
 
-## 파이썬
-인덱스 액션 이름 설명
-0	ShootSelf	자신에게 쏘기
-1	ShootOther	상대에게 쏘기
-2	Drink	Energy Drink 사용 (총알 제거)
-3	MagGlass	Magnifying Glass 사용 (다음 총알 확인)
-4	Cigar	Cigar 사용 (체력 회복)
-5	Knife	Knife 사용 (데미지 2배)
-6	Handcuffs	Handcuffs 사용 (상대 턴 스킵)
+## Design decisions
 
-# 보상
-1. 총 쏘기 보상 요약:
-상황	보상	추가 조건
-자신에게 실탄 쏘기	-3	데미지 2배면 -2 추가 (총 -5)
-상대에게 실탄 쏘기	+5	데미지 2배면 +10 추가 (총 +15)
-자신에게 빈 총알 쏘기	+3	턴 유지 (전략적 이점)
-상대에게 빈 총알 쏘기	-3	턴 넘김 (불리함)
+| Decision | Alternative we rejected | Why |
+|---|---|---|
+| Dueling Double DQN | Plain DQN or policy gradient | Seven discrete actions; dueling separates "how good is this state" from "which action", double DQN reduces over-estimated values |
+| 20-number state from Unity over TCP | Learn from screen images | The game state is small and exact; pixels would only add noise |
+| A Python copy of the rules for training, Unity for play | Train through Unity | Thousands of games per minute in Python instead of real-time frames |
+| Immediate shaped rewards per action (hits, safe blanks, useful items) and large penalties for using an item you do not hold | Win or loss only | Games are short but sparse rewards made early learning slow |
+| Opponents from random to rule-based levels, then self-play with rollback | Self-play from the start | A curriculum keeps the agent from learning only against itself |
 
-2. 아이템 사용 보상:
-아이템	보상 조건	보상 값
-Energy Drink	사용 시	0 (보상 없음, 총알 제거 효과만)
-Magnifying Glass	유용한 정보 획득	+1
-쓸모없는 상황 (마지막 총알, 이미 알고 있음 등)	-1
-Cigar	체력이 4일 때 (최대)	-1
-체력 회복 시	+0.5
-Knife	실탄을 알고 있을 때 사용	+2
-빈 총알이거나 이미 사용 중	-1
-Handcuffs	정상 사용	+1
-이미 수갑이 걸려있을 때	-0.5
+The full state, action and reward tables are in [docs/AGENT_SPEC.md](docs/AGENT_SPEC.md).
 
-3. 잘못된 액션 패널티
-보유하지 않은 아이템 사용 시 패널티
-Blue 플레이어: -50 (기본) + scalar (반복 시 증가)
-Red 플레이어: -10 (기본) + scalar
+## How it works
 
-보상 범위 요약
-최대 보상: +15 (상대에게 데미지 2배 실탄)
-최소 보상: -50 이상 (잘못된 아이템 사용, 반복 시 더 감소)
-보상은 즉시 보상(immediate reward) 방식으로, 각 액션 후 즉시 계산되어 에이전트에 전달됩니다.
-
-# Buckshot AI Agent - Unity 6.3 LTS
-
-이 디렉토리는 Unity 6.3 LTS에 최적화된 Buckshot 게임용 Python 기반 AI 에이전트를 포함합니다.
-
-## Unity 6.3 LTS 개선 사항
-
-### 1. 향상된 오류 처리
-- 연결 타임아웃 처리 추가
-- 개선된 오류 메시지 및 로깅
-- 우아한 연결 해제 처리
-
-### 2. 성능 최적화
-- 버퍼 크기를 1024에서 4096 바이트로 증가
-- 더 나은 응답성을 위한 소켓 타임아웃 추가
-- 데이터 파싱 효율성 개선
-
-### 3. 연결 안정성
-- Unity에서 자동 재연결 로직
-- 연결 상태 모니터링
-- 네트워크 중단 처리 개선
-
-### 4. 크로스 플랫폼 호환성
-- Windows, macOS, Linux에서 작동
-- 표준 TCP 소켓 구현
-- 플랫폼별 의존성 없음
-
-## 설정
-
-1. Python 가상 환경 생성:
-```bash
-python -m venv venv
-source venv/bin/activate  # Windows: venv\Scripts\activate
+```mermaid
+flowchart LR
+    subgraph Unity
+        G[Game rules and scene] -->|20-number state| S[Socket server :12345]
+    end
+    S -->|state| A[Python agent<br/>Dueling Double DQN]
+    A -->|action 0 to 6| S
+    subgraph Training in Python
+        E[Python copy of the rules] --> R[Replay buffer]
+        R --> Q[Online and target networks]
+        O[Opponents: random, rule levels, past selves] --> E
+    end
+    Q -. weights .-> A
 ```
 
-2. 의존성 설치:
-```bash
-pip install torch numpy matplotlib
-```
+## Installation and usage
 
-3. 에이전트 실행:
-```bash
-python agent.py
-```
+See the team instructions in [docs/AGENT_SPEC.md](docs/AGENT_SPEC.md): open the Unity project, then
 
-## 통신 프로토콜
+    pip install torch numpy matplotlib
+    python Agent/agent.py
 
-에이전트는 `localhost:12345`에서 TCP 소켓을 통해 Unity와 통신합니다.
+The evaluation needs the team's Python training environment and the final checkpoint, which are not in the repository:
 
-### 명령어:
-- `get_state` - 현재 게임 상태 요청
-- `play_step:<action>` - 액션 실행 (0-6)
-- `reset` - 게임 리셋
+    python eval/agent_vs_rules.py --env-dir path/to/training_env --model-dir Agent --checkpoint path/to/buckshot_eval --games 2000
 
-### 상태 형식:
-쉼표로 구분된 값으로 다음을 나타냅니다:
-1. 턴 (1=빨강, 0=파랑)
-2. 총알 개수
-3. 실탄 개수
-4. 빈 총알 개수
-5. 빨강 생명력
-6. 파랑 생명력
-7-11. 빨강 아이템 (ED, MG, C, K, HC)
-12-16. 파랑 아이템 (ED, MG, C, K, HC)
-17. 총 데미지
-18. 지식 상태
-19. 파랑 수갑 상태 (0/1)
-20. 빨강 수갑 상태 (0/1)
+## Evaluation
 
-## 참고 사항
+### What training reported
 
-- 에이전트는 강화 학습을 위해 Dueling DQN (Double Deep Q-Network)을 사용합니다
-- 모델 체크포인트는 `Agents/` 폴더에 저장됩니다
-- 훈련 진행 상황이 로깅되고 시각화됩니다
+The early prototype trained against an opponent that picks any of the seven actions at random.
+Its win rate over the last 100 of 10,000 games rose from 56 % with no items, to 48 % with one item each, to 93 % with up to four items and a penalty for using an item one does not have.
+A random opponent that keeps using items it does not hold loses its turn every time, so these numbers say how well the agent beats a confused opponent, not how well it plays.
 
+### The final agent against fixed opponents
+
+`eval/agent_vs_rules.py` loads the final checkpoint (January 29, 2026) and plays 2,000 games against each opponent, half moving first and half second, with no exploration.
+The two rule opponents are deliberately simple: "counting" shoots the opponent when at least half the remaining shells are live and itself otherwise; "counting with items" adds three obvious item uses (cigarette when hurt, magnifying glass when the next shell is unknown, then act on what it showed).
+
+| Row player wins against | Random action | Random legal action | Counting, no items | Counting with items |
+|---|---|---|---|---|
+| **Trained agent** | **98.7 %** | **93.1 %** | **62.5 %** | **30.0 %** |
+| Random legal action | 53.2 % | 49.1 % | 16.0 % | 3.0 % |
+| Counting, no items | 90.8 % | 85.1 % | 50.1 % | 21.4 % |
+| Counting with items | 98.6 % | 96.2 % | 78.1 % | 50.0 % |
+
+The diagonal sits at about 50 %, so the seat assignment is fair.
+The trained agent is clearly better than chance and better than shell counting alone, but a rule that uses the magnifying glass beats it in 70 % of games.
+
+Its action mix against that rule explains why: shoot the opponent 77.5 %, shoot itself 20.8 %, cigarette 1.5 %, beer 0.2 %, and **never** the magnifying glass, saw or handcuffs.
+It never tried to use an item it did not hold, so it learned the penalties; it did not learn what items are for.
+
+### Why it avoids items
+
+Reading the Python training environment against the team's rule sheet shows a rule difference.
+In the team's rule sheet, items are used before shooting within the same turn (saw then shoot, handcuffs then shoot); in the training environment, using the beer, cigarette, saw or handcuffs ends the turn.
+With that rule the saw is harmful: the doubled damage stays on the gun and the **opponent** fires the next shot.
+Beer and cigarettes cost a whole turn.
+Only the magnifying glass keeps the turn, and its reward (+3) is small next to the shot rewards (+10 for a live hit on the opponent, +15 for a blank at yourself), so the agent never found that looking first pays.
+The agent learned the environment it was given, and that environment made most items a bad deal.
+
+### Limitations
+
+- The rule opponents are hand-written baselines, not strong players; a search-based player would be the real reference.
+- Evaluation uses the Python copy of the rules; I did not check whether the Unity game ends the turn after items in the same way.
+
+## What came next
+
+1. Make item use keep the turn in the training environment, as in the rule sheet, and check the saw's damage reset.
+2. Add the counting-with-items rule to the opponent pool and to the evaluation, so progress is measured against a player that uses items.
+3. Reward outcomes (lives taken and lost, win or loss) more and item use itself less, so that item value has to be learned from its effect.
+4. Report win rate against fixed opponents during training instead of the moving average against the training opponent.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `Assets/`, `Packages/`, `ProjectSettings/` | Unity project (team) |
+| `Agent/` | Python agent, Dueling Double DQN, socket client (team) |
+| `docs/AGENT_SPEC.md` | The team's state, action and reward specification and setup notes |
+| `eval/agent_vs_rules.py` | Final agent against random and rule-based opponents, with its result file |
+| `docs/JOURNEY.md` | How the agent developed |
+
+## What I learned
+
+An agent's win rate means little until it is measured against an opponent that plays sensibly; 98.7 % against random play and 30 % against a five-line rule describe the same agent.
+When an agent ignores part of the action space, the first suspect is the environment's rules and rewards, not the network.

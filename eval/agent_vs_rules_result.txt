@@ -1,0 +1,15 @@
+Buckshot agent evaluation, 2000 games per pair, half as first mover (BLUE), half second (RED)
+checkpoint: buckshot_eval
+
+win rate of the row player against the column opponent
+player                        random action (prototype o         random legal action     counting rule, no items    counting rule with items
+trained agent                                 98.7%                       93.1%                       62.5%                       30.0%     
+random legal action                           53.2%                       49.1%                       16.0%                        3.0%     
+counting rule, no items                       90.8%                       85.1%                       50.1%                       21.4%     
+counting rule with items                      98.6%                       96.2%                       78.1%                       50.0%     
+
+trained agent against the counting rule with items:
+  action share: ShootOther 77.5%, ShootSelf 20.8%, Cigar 1.5%, Drink 0.2%
+  actions on items it does not hold: 0 of 15424
+  knife uses that passed the turn (the doubled shot goes to the opponent): 0
+  games cut at 500 steps: 0
