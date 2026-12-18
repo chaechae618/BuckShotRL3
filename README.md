@@ -42,6 +42,7 @@ That makes it the right size for learning reinforcement learning end to end: **d
 ## 🏗️ Architecture
 
 ```mermaid
+%%{init: {"htmlLabels": false}}%%
 flowchart LR
     subgraph U["🎮 Unity"]
         G["🃏 Game rules and scene"]:::hw --> SK["🔌 Socket server"]:::hw
